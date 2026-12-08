@@ -1,0 +1,1774 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Block Blast Combo Solver — iPad Edition</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Czcionka Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Bazowe style i optymalizacja pod ekrany dotykowe iPada */
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: radial-gradient(circle at top, #172042 0%, #0b1024 65%, #070a17 100%);
+      color: #f1f5f9;
+      overscroll-behavior-y: contain;
+    }
+
+    /* Zapobieganie przewijaniu strony podczas malowania palcem po planszy */
+    .touch-paint-grid {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Efekt głębi klocków w stylu Block Blast */
+    .block-tile {
+      position: relative;
+      transition: transform 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .block-filled {
+      background: linear-gradient(145deg, #60a5fa 0%, #3b82f6 55%, #2563eb 100%);
+      box-shadow: inset 0 2px 3px rgba(255,255,255,0.45), inset 0 -2px 4px rgba(0,0,0,0.35), 0 2px 6px rgba(37,99,235,0.4);
+      border-color: rgba(147, 197, 253, 0.5) !important;
+    }
+
+    /* Kolory podglądu poszczególnych kroków rozwiązania */
+    .preview-step-0 {
+      background: linear-gradient(145deg, #22d3ee 0%, #06b6d4 55%, #0891b2 100%) !important;
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.6), 0 0 14px rgba(34,211,238,0.8) !important;
+      border-color: #a5f3fc !important;
+      animation: pulseGlow 1.15s infinite ease-in-out;
+    }
+
+    .preview-step-1 {
+      background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 55%, #d97706 100%) !important;
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.6), 0 0 14px rgba(251,191,36,0.85) !important;
+      border-color: #fde68a !important;
+      animation: pulseGlow 1.15s infinite ease-in-out;
+    }
+
+    .preview-step-2 {
+      background: linear-gradient(145deg, #f472b6 0%, #ec4899 55%, #db2777 100%) !important;
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.6), 0 0 14px rgba(244,114,182,0.85) !important;
+      border-color: #fbcfe8 !important;
+      animation: pulseGlow 1.15s infinite ease-in-out;
+    }
+
+    /* Podświetlenie linii, które zostaną zbite w danym kroku */
+    .line-clear-highlight {
+      outline: 2px solid #fde047;
+      outline-offset: -2px;
+      box-shadow: inset 0 0 12px rgba(250, 204, 21, 0.75), 0 0 10px rgba(250, 204, 21, 0.55) !important;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { transform: scale(0.95); filter: brightness(1.0); }
+      50% { transform: scale(1.02); filter: brightness(1.18); }
+    }
+
+    /* Dyskretne paski przewijania */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center px-2.5 py-3 sm:px-4 sm:py-4">
+
+  <!-- Toast powiadomień (zamiast alert()) -->
+  <div id="toast-container" class="fixed top-3 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[92%] max-w-md pointer-events-none"></div>
+
+  <!-- Główny kontener dopasowany do Split View / Slide Over oraz pełnego ekranu -->
+  <div class="w-full max-w-5xl flex flex-col gap-3">
+
+    <!-- Nagłówek -->
+    <header class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 backdrop-blur-md border border-slate-700/60 rounded-2xl px-3.5 py-2.5 shadow-lg">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-fuchsia-500 flex items-center justify-center shadow-md shrink-0">
+          <!-- Ikona siatki SVG -->
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5" opacity="0.65"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5" opacity="0.65"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">Block Blast Solver</h1>
+            <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/30">Combo AI</span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-tight">Asystent na iPada (Split View / Slide Over)</p>
+        </div>
+      </div>
+
+      <!-- Przełącznik strategii + Pomoc -->
+      <div class="flex items-center gap-1.5">
+        <div class="flex bg-slate-950/80 p-1 rounded-xl border border-slate-800" role="group" aria-label="Tryb strategii">
+          <button id="mode-combo-btn" onclick="setStrategy('combo')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all bg-gradient-to-r from-orange-500 to-pink-500 text-white shadow">
+            🔥 Combo
+          </button>
+          <button id="mode-safe-btn" onclick="setStrategy('safe')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all text-slate-400 hover:text-white">
+            🛡️ Bezpieczny
+          </button>
+        </div>
+        <button onclick="toggleHelpModal(true)" title="Instrukcja na iPada" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 font-bold text-sm transition">
+          ?
+        </button>
+      </div>
+    </header>
+
+    <!-- Pasek stanu Combo (synchronizowany z grą) -->
+    <section class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800/80 rounded-2xl px-3.5 py-2">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-slate-400 font-medium">Seria Combo:</span>
+          <button onclick="adjustCombo(-1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center">−</button>
+          <span id="combo-count-display" class="min-w-[2.2rem] text-center text-sm font-black text-amber-400">x0</span>
+          <button onclick="adjustCombo(1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center">+</button>
+        </div>
+
+        <div class="h-4 w-px bg-slate-700/70 hidden sm:block"></div>
+
+        <!-- Licznik ruchów bez zbicia (limit 3 ruchy w Block Blast) -->
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-slate-400 font-medium">Bez zbicia:</span>
+          <button onclick="cycleMovesWithoutClear()" title="Kliknij, aby zsynchronizować z grą" class="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 transition">
+            <span id="mwc-dot-0" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+            <span id="mwc-dot-1" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+            <span id="mwc-dot-2" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+            <span id="mwc-text" class="text-[11px] font-bold text-slate-300 ml-1">0/3</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="text-[11px] text-slate-400 flex items-center gap-1.5">
+        <span>Zajęte pola:</span>
+        <span id="occupied-count" class="font-bold text-sky-300">0/64</span>
+      </div>
+    </section>
+
+    <!-- Układ dwukolumnowy na szerokim ekranie / jednokolumnowy w Split View -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+
+      <!-- LEWA KOLUMNA: Plansza 8x8 + Panel Rozwiązania -->
+      <section class="lg:col-span-6 flex flex-col gap-3">
+        <div class="bg-slate-900/85 border border-slate-700/70 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col gap-3">
+
+          <!-- Narzędzia planszy -->
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+              Plansza 8×8 <span class="font-normal normal-case text-slate-400">(przeciągaj palcem)</span>
+            </span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="openScannerModal()" class="px-2.5 py-1.5 rounded-xl bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1 shadow transition">
+                📷 Zrzut
+              </button>
+              <button id="undo-btn" onclick="undoBoard()" disabled class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-semibold border border-slate-700 transition">
+                ↩️ Cofnij
+              </button>
+              <button onclick="loadDemoScenario()" title="Załaduj przykładową planszę" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition">
+                🎲 Demo
+              </button>
+              <button onclick="clearBoard()" class="px-2.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 text-xs font-semibold border border-rose-800/60 transition">
+                🗑️
+              </button>
+            </div>
+          </div>
+
+          <!-- Siatka 8x8 -->
+          <div class="w-full max-w-[380px] mx-auto aspect-square bg-[#0e1530] p-2 rounded-2xl border-2 border-slate-700/80 shadow-inner">
+            <div id="main-board" class="grid grid-cols-8 grid-rows-8 gap-1 w-full h-full touch-paint-grid"></div>
+          </div>
+
+          <!-- Panel aktywnego rozwiązania (ukryty dopóki nie wyliczono) -->
+          <div id="solution-panel" class="hidden flex-col gap-2.5 bg-slate-950/80 border border-cyan-500/40 rounded-2xl p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div id="solution-summary" class="text-xs font-bold text-cyan-300"></div>
+              <div id="alt-solutions-bar" class="flex items-center gap-1"></div>
+            </div>
+
+            <!-- Krok 1 / 2 / 3 + Animacja -->
+            <div class="grid grid-cols-4 gap-1.5">
+              <button id="step-btn-0" onclick="selectSolutionStep(0)" class="py-2 rounded-xl text-xs font-extrabold border transition">1. Ruch</button>
+              <button id="step-btn-1" onclick="selectSolutionStep(1)" class="py-2 rounded-xl text-xs font-extrabold border transition">2. Ruch</button>
+              <button id="step-btn-2" onclick="selectSolutionStep(2)" class="py-2 rounded-xl text-xs font-extrabold border transition">3. Ruch</button>
+              <button id="anim-btn" onclick="toggleAnimation()" class="py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition">
+                ▶️ Pokaz
+              </button>
+            </div>
+
+            <!-- Opis bieżącego kroku -->
+            <div id="step-detail-text" class="text-[11px] text-slate-300 bg-slate-900/90 rounded-xl px-3 py-2 border border-slate-800"></div>
+
+            <!-- Przyciski akcji po wykonaniu ruchów w grze -->
+            <div class="flex gap-2">
+              <button onclick="applySolutionToBoard()" class="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg transition active:scale-[0.98]">
+                ✅ Zastosuj ruchy i następna runda
+              </button>
+              <button onclick="clearSolutionPreview()" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs border border-slate-700 transition">
+                Ukryj
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- PRAWA KOLUMNA: 3 Sloty na klocki + Przycisk Oblicz + Paleta Kształtów -->
+      <section class="lg:col-span-6 flex flex-col gap-3">
+
+        <!-- Karta 3 klocków i główny przycisk SOLVE -->
+        <div class="bg-slate-900/85 border border-slate-700/70 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Twoje 3 klocki na dole ekranu</span>
+            <button onclick="clearAllSlots()" class="text-[11px] font-semibold text-slate-400 hover:text-rose-300 transition">Wyczyść klocki</button>
+          </div>
+
+          <!-- 3 sloty -->
+          <div class="grid grid-cols-3 gap-2">
+            <!-- Slot 0 -->
+            <div id="slot-card-0" onclick="selectSlot(0)" class="relative cursor-pointer rounded-2xl p-2 bg-slate-950/80 border-2 border-cyan-400 transition flex flex-col items-center justify-between min-h-[96px]">
+              <div class="w-full flex items-center justify-between text-[10px] font-bold">
+                <span class="text-cyan-300">Klocek 1</span>
+                <button onclick="event.stopPropagation(); clearSlot(0)" class="text-slate-500 hover:text-rose-400 px-1">✕</button>
+              </div>
+              <div id="slot-preview-0" class="flex-1 flex items-center justify-center w-full py-1"></div>
+            </div>
+
+            <!-- Slot 1 -->
+            <div id="slot-card-1" onclick="selectSlot(1)" class="relative cursor-pointer rounded-2xl p-2 bg-slate-950/80 border-2 border-slate-800 hover:border-slate-600 transition flex flex-col items-center justify-between min-h-[96px]">
+              <div class="w-full flex items-center justify-between text-[10px] font-bold">
+                <span class="text-amber-300">Klocek 2</span>
+                <button onclick="event.stopPropagation(); clearSlot(1)" class="text-slate-500 hover:text-rose-400 px-1">✕</button>
+              </div>
+              <div id="slot-preview-1" class="flex-1 flex items-center justify-center w-full py-1"></div>
+            </div>
+
+            <!-- Slot 2 -->
+            <div id="slot-card-2" onclick="selectSlot(2)" class="relative cursor-pointer rounded-2xl p-2 bg-slate-950/80 border-2 border-slate-800 hover:border-slate-600 transition flex flex-col items-center justify-between min-h-[96px]">
+              <div class="w-full flex items-center justify-between text-[10px] font-bold">
+                <span class="text-pink-300">Klocek 3</span>
+                <button onclick="event.stopPropagation(); clearSlot(2)" class="text-slate-500 hover:text-rose-400 px-1">✕</button>
+              </div>
+              <div id="slot-preview-2" class="flex-1 flex items-center justify-center w-full py-1"></div>
+            </div>
+          </div>
+
+          <!-- Główny przycisk obliczania najlepszej sekwencji -->
+          <button id="solve-btn" onclick="runSolver()" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-600 to-fuchsia-600 hover:from-cyan-400 hover:via-blue-500 hover:to-fuchsia-500 text-white font-black text-sm sm:text-base shadow-lg shadow-blue-900/40 transition active:scale-[0.98] flex items-center justify-center gap-2">
+            <span>⚡ Znajdź najlepsze ruchy pod Combo</span>
+          </button>
+        </div>
+
+        <!-- Paleta kształtów + Rysowanie własnego 5x5 -->
+        <div class="bg-slate-900/85 border border-slate-700/70 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="picker-title" class="text-xs font-bold text-cyan-300">Wybierz kształt dla: Klocek 1</span>
+            <div class="flex bg-slate-950/80 p-1 rounded-xl border border-slate-800 text-[11px] font-bold">
+              <button id="tab-presets" onclick="setPickerTab('presets')" class="px-2.5 py-1 rounded-lg bg-slate-700 text-white transition">Gotowe kształty</button>
+              <button id="tab-custom" onclick="setPickerTab('custom')" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition">Rysuj 5×5</button>
+            </div>
+          </div>
+
+          <!-- Zakładka: Gotowe kształty -->
+          <div id="picker-presets-view" class="flex flex-col gap-2.5">
+            <!-- Filtry kategorii -->
+            <div class="flex flex-wrap gap-1">
+              <button onclick="setPresetCategory('all')" data-cat="all" class="cat-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-600 text-white">Wszystkie</button>
+              <button onclick="setPresetCategory('basic')" data-cat="basic" class="cat-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Linie &amp; Bloki</button>
+              <button onclick="setPresetCategory('corners')" data-cat="corners" class="cat-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Narożniki &amp; L</button>
+              <button onclick="setPresetCategory('special')" data-cat="special" class="cat-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">T / Z / Skosy</button>
+            </div>
+
+            <!-- Siatka kafelków z gotowymi klockami -->
+            <div id="presets-grid" class="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-1.5 max-h-[290px] overflow-y-auto pr-1"></div>
+          </div>
+
+          <!-- Zakładka: Własny klocek 5x5 -->
+          <div id="picker-custom-view" class="hidden flex-col items-center gap-3">
+            <p class="text-[11px] text-slate-400 text-center">Narysuj palcem dowolny niestandardowy klocek na siatce 5×5:</p>
+            <div class="w-44 h-44 bg-[#0e1530] p-2 rounded-2xl border border-slate-700">
+              <div id="custom-grid" class="grid grid-cols-5 grid-rows-5 gap-1 w-full h-full touch-paint-grid"></div>
+            </div>
+            <div class="flex gap-2 w-full max-w-xs">
+              <button onclick="applyCustomPiece()" class="flex-1 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition">
+                Zapisz do slotu
+              </button>
+              <button onclick="clearCustomGrid()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 transition">
+                Wyczyść
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: Skaner zrzutu ekranu z iPada -->
+  <div id="scanner-modal" class="fixed inset-0 z-40 hidden bg-slate-950/85 backdrop-blur-sm items-center justify-center p-3 overflow-y-auto">
+    <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-3xl p-4 shadow-2xl flex flex-col gap-3 my-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm sm:text-base font-extrabold text-white">📷 Skaner zrzutu ekranu</h2>
+          <p class="text-[11px] text-slate-400">Wczytaj screenshot z Block Blast i dopasuj zieloną ramkę 8×8</p>
+        </div>
+        <button onclick="closeScannerModal()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <!-- Przycisk wyboru zdjęcia -->
+      <label class="cursor-pointer w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold text-center transition shadow">
+        Wybierz zrzut ekranu z Zdjęć iPada
+        <input id="screenshot-input" type="file" accept="image/*" class="hidden" onchange="handleScreenshotUpload(event)" />
+      </label>
+
+      <!-- Podgląd obrazu z nakładką 8x8 -->
+      <div id="scanner-workspace" class="hidden flex-col gap-3">
+        <div class="relative w-full bg-slate-950 rounded-2xl overflow-hidden border border-slate-700 flex items-center justify-center max-h-[340px]">
+          <canvas id="scanner-canvas" class="max-w-full max-h-[340px] object-contain"></canvas>
+        </div>
+
+        <!-- Suwaki kalibracji (zapamiętywane w localStorage!) -->
+        <div class="grid grid-cols-2 gap-2.5 bg-slate-950/70 p-3 rounded-2xl border border-slate-800 text-[11px]">
+          <label class="flex flex-col gap-1">
+            <span class="text-slate-300 font-semibold">Pozycja X: <b id="val-x">50%</b></span>
+            <input id="scan-x" type="range" min="10" max="90" step="0.5" value="50" oninput="updateScannerPreview()" class="accent-cyan-400" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-slate-300 font-semibold">Pozycja Y: <b id="val-y">46%</b></span>
+            <input id="scan-y" type="range" min="10" max="90" step="0.5" value="46" oninput="updateScannerPreview()" class="accent-cyan-400" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-slate-300 font-semibold">Rozmiar planszy: <b id="val-size">62%</b></span>
+            <input id="scan-size" type="range" min="20" max="98" step="0.5" value="62" oninput="updateScannerPreview()" class="accent-cyan-400" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-slate-300 font-semibold">Czułość wykrywania: <b id="val-thresh">35</b></span>
+            <input id="scan-thresh" type="range" min="10" max="90" step="1" value="35" oninput="updateScannerPreview()" class="accent-amber-400" />
+          </label>
+        </div>
+
+        <p class="text-[11px] text-slate-400 text-center">
+          Zielone kropki = wykryte klocki. Po pierwszym ustawieniu pozycja siatki zapisze się automatycznie dla Twojego iPada!
+        </p>
+
+        <div class="flex gap-2">
+          <button onclick="applyScannedBoard()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition">
+            ✅ Wczytaj wykrytą planszę
+          </button>
+          <button onclick="closeScannerModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs">
+            Anuluj
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Instrukcja używania na iPadzie -->
+  <div id="help-modal" class="fixed inset-0 z-40 hidden bg-slate-950/85 backdrop-blur-sm items-center justify-center p-3">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-5 shadow-2xl flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-white">📱 Jak używać na iPadzie?</h2>
+        <button onclick="toggleHelpModal(false)" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+      <ol class="text-xs text-slate-300 space-y-2.5 list-decimal list-inside leading-relaxed">
+        <li><b>Uruchom Split View lub Slide Over:</b> Otwórz tę stronę w Safari, stuknij trzy kropki (•••) na górze ekranu iPada i wybierz <b>Slide Over</b> lub <b>Split View</b> obok gry <b>Block Blast</b>.</li>
+        <li><b>Ustaw planszę (tylko na start):</b> Przeciągnij palcem po siatce 8×8 (albo użyj przycisku <b>📷 Zrzut</b>). Kolejne rundy aktualizują się same!</li>
+        <li><b>Wybierz 3 klocki:</b> Kliknij 3 kształty z listy poniżej – sloty przełączają się automatycznie.</li>
+        <li><b>Kliknij „Znajdź najlepsze ruchy pod Combo”:</b> Algorytm sprawdza wszystkie kolejności ułożenia 3 klocków, aby utrzymać serię <b>Combo</b> (zbicie min. 1 linii co 3 ruchy), robić multi-zbicia i zostawić miejsce na klocek 3×3.</li>
+        <li><b>Zastosuj ruchy:</b> Przesuń klocki w grze według podglądu <b>1 → 2 → 3</b>, a potem kliknij <b>„✅ Zastosuj ruchy”</b> – plansza i licznik Combo zaktualizują się automatycznie do następnej tury!</li>
+      </ol>
+      <button onclick="toggleHelpModal(false)" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition">
+        Zrozumiałem, zaczynamy!
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * BLOCK BLAST COMBO SOLVER — SILNIK LOGICZNY I INTERFEJS
+     *************************************************************************/
+
+    // --- 1. DEFINICJE KSZTAŁTÓW (Wszystkie popularne klocki z Block Blast) ---
+    const PRESET_PIECES = [
+      // Linie i bloki (basic)
+      { id: '1x1', cat: 'basic', cells: [[0,0]] },
+      { id: '1x2', cat: 'basic', cells: [[0,0],[0,1]] },
+      { id: '2x1', cat: 'basic', cells: [[0,0],[1,0]] },
+      { id: '1x3', cat: 'basic', cells: [[0,0],[0,1],[0,2]] },
+      { id: '3x1', cat: 'basic', cells: [[0,0],[1,0],[2,0]] },
+      { id: '1x4', cat: 'basic', cells: [[0,0],[0,1],[0,2],[0,3]] },
+      { id: '4x1', cat: 'basic', cells: [[0,0],[1,0],[2,0],[3,0]] },
+      { id: '1x5', cat: 'basic', cells: [[0,0],[0,1],[0,2],[0,3],[0,4]] },
+      { id: '5x1', cat: 'basic', cells: [[0,0],[1,0],[2,0],[3,0],[4,0]] },
+      { id: '2x2', cat: 'basic', cells: [[0,0],[0,1],[1,0],[1,1]] },
+      { id: '2x3', cat: 'basic', cells: [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]] },
+      { id: '3x2', cat: 'basic', cells: [[0,0],[0,1],[1,0],[1,1],[2,0],[2,1]] },
+      { id: '3x3', cat: 'basic', cells: [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]] },
+
+      // Małe narożniki 2x2 (3 pola)
+      { id: 'c2_tl', cat: 'corners', cells: [[0,0],[0,1],[1,0]] },
+      { id: 'c2_tr', cat: 'corners', cells: [[0,0],[0,1],[1,1]] },
+      { id: 'c2_bl', cat: 'corners', cells: [[0,0],[1,0],[1,1]] },
+      { id: 'c2_br', cat: 'corners', cells: [[0,1],[1,0],[1,1]] },
+
+      // Duże narożniki 3x3 (5 pól)
+      { id: 'c3_tl', cat: 'corners', cells: [[0,0],[0,1],[0,2],[1,0],[2,0]] },
+      { id: 'c3_tr', cat: 'corners', cells: [[0,0],[0,1],[0,2],[1,2],[2,2]] },
+      { id: 'c3_bl', cat: 'corners', cells: [[0,0],[1,0],[2,0],[2,1],[2,2]] },
+      { id: 'c3_br', cat: 'corners', cells: [[0,2],[1,2],[2,0],[2,1],[2,2]] },
+
+      // Kształty L / J (4 pola, 8 obrotów)
+      { id: 'l_v1', cat: 'corners', cells: [[0,0],[1,0],[2,0],[2,1]] },
+      { id: 'l_v2', cat: 'corners', cells: [[0,1],[1,1],[2,0],[2,1]] },
+      { id: 'l_v3', cat: 'corners', cells: [[0,0],[0,1],[1,0],[2,0]] },
+      { id: 'l_v4', cat: 'corners', cells: [[0,0],[0,1],[1,1],[2,1]] },
+      { id: 'l_h1', cat: 'corners', cells: [[0,0],[0,1],[0,2],[1,0]] },
+      { id: 'l_h2', cat: 'corners', cells: [[0,0],[0,1],[0,2],[1,2]] },
+      { id: 'l_h3', cat: 'corners', cells: [[0,0],[1,0],[1,1],[1,2]] },
+      { id: 'l_h4', cat: 'corners', cells: [[0,2],[1,0],[1,1],[1,2]] },
+
+      // Kształty T (4 obroty)
+      { id: 't_d', cat: 'special', cells: [[0,0],[0,1],[0,2],[1,1]] },
+      { id: 't_u', cat: 'special', cells: [[0,1],[1,0],[1,1],[1,2]] },
+      { id: 't_r', cat: 'special', cells: [[0,0],[1,0],[1,1],[2,0]] },
+      { id: 't_l', cat: 'special', cells: [[0,1],[1,0],[1,1],[2,1]] },
+
+      // Kształty S / Z (4 obroty)
+      { id: 'z_h', cat: 'special', cells: [[0,0],[0,1],[1,1],[1,2]] },
+      { id: 's_h', cat: 'special', cells: [[0,1],[0,2],[1,0],[1,1]] },
+      { id: 'z_v', cat: 'special', cells: [[0,1],[1,0],[1,1],[2,0]] },
+      { id: 's_v', cat: 'special', cells: [[0,0],[1,0],[1,1],[2,1]] },
+
+      // Skosy (Diagonals z Block Blast)
+      { id: 'd2_1', cat: 'special', cells: [[0,0],[1,1]] },
+      { id: 'd2_2', cat: 'special', cells: [[0,1],[1,0]] },
+      { id: 'd3_1', cat: 'special', cells: [[0,0],[1,1],[2,2]] },
+      { id: 'd3_2', cat: 'special', cells: [[0,2],[1,1],[2,0]] }
+    ];
+
+    // Kolory dla 3 slotów klocków
+    const SLOT_COLORS = [
+      { bg: 'bg-cyan-400', border: 'border-cyan-400', text: 'text-cyan-300', name: 'Klocek 1 (Cyjan)' },
+      { bg: 'bg-amber-400', border: 'border-amber-400', text: 'text-amber-300', name: 'Klocek 2 (Złoty)' },
+      { bg: 'bg-pink-400', border: 'border-pink-400', text: 'text-pink-300', name: 'Klocek 3 (Różowy)' }
+    ];
+
+    // --- 2. STAN APLIKACJI ---
+    // Plansza 8x8 reprezentowana jako 8 liczb bitowych (bit c = kolumna c w wierszu r)
+    let boardState = new Uint8Array(8);
+    let undoStack = []; // Historia do cofania ruchów
+    let slots = [null, null, null]; // Wybrane klocki (znormalizowane obiekty)
+    let activeSlot = 0;
+    let strategyMode = 'combo'; // 'combo' lub 'safe'
+    let currentCombo = 0;
+    let movesWithoutClear = 0; // 0, 1 lub 2
+
+    // Stan rozwiązania
+    let solutionsList = [];
+    let selectedSolutionIdx = 0;
+    let activeStepIdx = 0;
+    let animTimer = null;
+
+    // Stan rysowania palcem (zarówno na planszy 8x8, jak i siatce własnej 5x5)
+    let isPaintingBoard = false;
+    let paintBoardValue = 1;
+    let customGridState = Array.from({ length: 5 }, () => Array(5).fill(0));
+    let isPaintingCustom = false;
+    let paintCustomValue = 1;
+    let currentPresetCategory = 'all';
+
+    // Stan skanera zrzutu ekranu
+    let scannerImg = null;
+    let detectedScanBoard = new Uint8Array(8);
+
+    // --- 3. FUNKCJE POMOCNICZE KLOCKÓW I BITMASEK ---
+
+    /**
+     * Normalizuje listę współrzędnych [[r, c], ...] do prostokąta zaczynającego się w (0, 0)
+     * oraz buduje szybkie maski bitowe wierszy dla silnika obliczeniowego.
+     */
+    function normalizePiece(cells, label = '') {
+      if (!cells || cells.length === 0) return null;
+      let minR = 99, minC = 99, maxR = -1, maxC = -1;
+      for (const [r, c] of cells) {
+        if (r < minR) minR = r;
+        if (c < minC) minC = c;
+        if (r > maxR) maxR = r;
+        if (c > maxC) maxC = c;
+      }
+      const normCells = cells.map(([r, c]) => [r - minR, c - minC]);
+      const h = maxR - minR + 1;
+      const w = maxC - minC + 1;
+      const rowMasks = new Uint8Array(h);
+      for (const [r, c] of normCells) {
+        rowMasks[r] |= (1 << c);
+      }
+      // Klucz kształtu do deduplikacji identycznych klocków
+      const key = `${h}x${w}:${Array.from(rowMasks).join(',')}`;
+      return { cells: normCells, h, w, rowMasks, size: normCells.length, key, label };
+    }
+
+    /** Zlicza liczbę zapalonych bitów w bajcie 0..255 (popcount) */
+    const POPCOUNT_256 = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) {
+      let n = i, cnt = 0;
+      while (n) { cnt += n & 1; n >>= 1; }
+      POPCOUNT_256[i] = cnt;
+    }
+
+    /** Zlicza wszystkie zajęte pola na planszy 8x8 */
+    function countOccupied(board) {
+      return POPCOUNT_256[board[0]] + POPCOUNT_256[board[1]] + POPCOUNT_256[board[2]] + POPCOUNT_256[board[3]] +
+             POPCOUNT_256[board[4]] + POPCOUNT_256[board[5]] + POPCOUNT_256[board[6]] + POPCOUNT_256[board[7]];
+    }
+
+    /** Sprawdza, czy klocek mieści się na planszy w punkcie (r, c) */
+    function canPlace(board, piece, r, c) {
+      const h = piece.h;
+      const masks = piece.rowMasks;
+      for (let dr = 0; dr < h; dr++) {
+        if ((board[r + dr] & (masks[dr] << c)) !== 0) return false;
+      }
+      return true;
+    }
+
+    /**
+     * Kładzie klocek na kopii planszy i jednocześnie zbija wszystkie pełne wiersze i kolumny.
+     * Zwraca nową planszę oraz informacje o zbitych wierszach i kolumnach.
+     */
+    function placeAndClear(board, piece, r, c) {
+      const next = new Uint8Array(board);
+      const h = piece.h;
+      const masks = piece.rowMasks;
+      for (let dr = 0; dr < h; dr++) {
+        next[r + dr] |= (masks[dr] << c);
+      }
+
+      // Wykrywanie pełnych wierszy (maska === 255)
+      let fullRowMask = 0;
+      let clearedRowsCount = 0;
+      for (let rr = 0; rr < 8; rr++) {
+        if (next[rr] === 255) {
+          fullRowMask |= (1 << rr);
+          clearedRowsCount++;
+        }
+      }
+
+      // Wykrywanie pełnych kolumn (iloczyn bitowy wszystkich 8 wierszy!)
+      const fullColMask = next[0] & next[1] & next[2] & next[3] & next[4] & next[5] & next[6] & next[7];
+      const clearedColsCount = POPCOUNT_256[fullColMask];
+      const totalLines = clearedRowsCount + clearedColsCount;
+
+      // Jednoczesne czyszczenie pełnych wierszy i kolumn
+      if (totalLines > 0) {
+        const keepColMask = (~fullColMask) & 255;
+        for (let rr = 0; rr < 8; rr++) {
+          if ((fullRowMask & (1 << rr)) !== 0) {
+            next[rr] = 0;
+          } else {
+            next[rr] &= keepColMask;
+          }
+        }
+      }
+
+      return { next, fullRowMask, fullColMask, totalLines };
+    }
+
+    // --- 4. SILNIK HEURYSTYCZNY I SOLVER POD COMBO ---
+
+    /**
+     * Ocenia jakość planszy po wykonaniu ruchów.
+     * Kluczowe dla rekordów w Block Blast:
+     *  - zachowanie miejsca na klocek 3x3 oraz 1x5 / 5x1,
+     *  - unikanie pojedynczych odizolowanych dziur 1x1,
+     *  - gładkie, zgrupowane bloki przy krawędziach (niskie transitions),
+     *  - ogromna premia za All Clear (całkowite wyczyszczenie planszy).
+     */
+    function evaluateBoardQuality(board, mode) {
+      const occupied = countOccupied(board);
+
+      // All Clear (pusta plansza) — gigantyczny bonus!
+      if (occupied === 0) return 1500;
+
+      let score = 0;
+
+      // 1. Kara za zapełnienie planszy (nieliniowa, ostrzejsza przy tłoku)
+      const occWeight = mode === 'safe' ? 16 : 11;
+      score -= occupied * occWeight;
+      if (occupied > 42) {
+        score -= (occupied - 42) * 24;
+      }
+
+      // 2. Sprawdzenie, ile klocków 3x3 zmieści się na planszy (najważniejsze dla przetrwania!)
+      let fit3x3 = 0;
+      for (let r = 0; r <= 5; r++) {
+        const rowOr = board[r] | board[r + 1] | board[r + 2];
+        for (let c = 0; c <= 5; c++) {
+          if ((rowOr & (7 << c)) === 0) fit3x3++;
+        }
+      }
+      if (fit3x3 === 0) {
+        score -= (mode === 'safe' ? 520 : 320);
+      } else {
+        score += Math.min(fit3x3, 4) * (mode === 'safe' ? 90 : 60);
+      }
+
+      // 3. Sprawdzenie dostępności miejsca na długie linie 1x5 i 5x1
+      let has1x5 = false;
+      for (let r = 0; r < 8; r++) {
+        const row = board[r];
+        if ((row & 31) === 0 || (row & 62) === 0 || (row & 124) === 0 || (row & 248) === 0) {
+          has1x5 = true;
+          break;
+        }
+      }
+      let has5x1 = false;
+      for (let r = 0; r <= 3; r++) {
+        const or5 = board[r] | board[r + 1] | board[r + 2] | board[r + 3] | board[r + 4];
+        if (or5 !== 255) {
+          has5x1 = true;
+          break;
+        }
+      }
+      if (!has1x5) score -= (mode === 'safe' ? 150 : 95);
+      if (!has5x1) score -= (mode === 'safe' ? 150 : 95);
+
+      // 4. Przejścia (fragmentacja / szwajcarski ser) + izolowane dziury 1x1
+      let transitions = 0;
+      let isolatedHoles = 0;
+      let nearFullLines = 0;
+
+      for (let r = 0; r < 8; r++) {
+        const row = board[r];
+        const rowCnt = POPCOUNT_256[row];
+        if (rowCnt === 7) nearFullLines++;
+
+        // Poziome przejścia (krawędzie planszy traktujemy jako 1, by promować układanie przy ścianach)
+        let prev = 1;
+        for (let c = 0; c < 8; c++) {
+          const cur = (row >> c) & 1;
+          if (cur !== prev) transitions++;
+          prev = cur;
+
+          // Czy puste pole jest otoczone z 4 stron?
+          if (cur === 0) {
+            const up = r === 0 ? 1 : (board[r - 1] >> c) & 1;
+            const dn = r === 7 ? 1 : (board[r + 1] >> c) & 1;
+            const lf = c === 0 ? 1 : (row >> (c - 1)) & 1;
+            const rt = c === 7 ? 1 : (row >> (c + 1)) & 1;
+            if (up && dn && lf && rt) isolatedHoles++;
+          }
+        }
+        if (prev === 0) transitions++;
+      }
+
+      // Pionowe przejścia
+      for (let c = 0; c < 8; c++) {
+        let prev = 1;
+        let colCnt = 0;
+        for (let r = 0; r < 8; r++) {
+          const cur = (board[r] >> c) & 1;
+          colCnt += cur;
+          if (cur !== prev) transitions++;
+          prev = cur;
+        }
+        if (prev === 0) transitions++;
+        if (colCnt === 7) nearFullLines++;
+      }
+
+      const transWeight = mode === 'safe' ? 17 : 13;
+      score -= transitions * transWeight;
+      score -= isolatedHoles * (mode === 'safe' ? 85 : 65);
+
+      // W trybie Combo niewielki bonus za linie gotowe do zbicia w kolejnej turze (o ile plansza nie jest zapchana)
+      if (mode === 'combo' && occupied < 38) {
+        score += Math.min(nearFullLines, 3) * 18;
+      }
+
+      return score;
+    }
+
+    /** Generuje wszystkie unikalne permutacje wybranych klocków */
+    function getUniquePermutations(items) {
+      const results = [];
+      const seenKeys = new Set();
+
+      function permute(arr, m = []) {
+        if (arr.length === 0) {
+          const sig = m.map(x => x.piece.key).join('|');
+          if (!seenKeys.has(sig)) {
+            seenKeys.add(sig);
+            results.push(m);
+          }
+          return;
+        }
+        for (let i = 0; i < arr.length; i++) {
+          const curr = arr.slice();
+          const next = curr.splice(i, 1);
+          permute(curr, m.concat(next));
+        }
+      }
+      permute(items);
+      return results;
+    }
+
+    /** Tworzy krótki klucz tekstowy stanu planszy do deduplikacji w Beam Search */
+    function boardKey(board, mwc, combo) {
+      return `${board[0]},${board[1]},${board[2]},${board[3]},${board[4]},${board[5]},${board[6]},${board[7]}|${mwc}|${combo}`;
+    }
+
+    /**
+     * Główny algorytm wyszukiwania najlepszej sekwencji dla 1–3 klocków.
+     * Wykorzystuje szybki Beam Search na maskach bitowych po wszystkich permutacjach,
+     * dzięki czemu znajduje ruchy przygotowawcze (setup -> multi-clear / podtrzymanie Combo)
+     * w ułamku sekundy nawet na iPadzie.
+     */
+    function solveBestSequences(initialBoard, activePieces, mode, startCombo, startMwc) {
+      const perms = getUniquePermutations(activePieces);
+      const BEAM_WIDTH = activePieces.length === 3 ? 48 : 80;
+
+      const finalCandidates = [];
+      let bestPartial = null;
+
+      for (const perm of perms) {
+        let frontier = [{
+          board: initialBoard,
+          combo: startCombo,
+          mwc: startMwc,
+          comboBroken: false,
+          actionScore: 0,
+          totalLines: 0,
+          clearSteps: 0,
+          allClearCount: 0,
+          steps: []
+        }];
+
+        for (let depth = 0; depth < perm.length; depth++) {
+          const { slotIdx, piece } = perm[depth];
+          const nextMap = new Map();
+          const maxR = 8 - piece.h;
+          const maxC = 8 - piece.w;
+
+          for (const state of frontier) {
+            const b = state.board;
+            for (let r = 0; r <= maxR; r++) {
+              for (let c = 0; c <= maxC; c++) {
+                if (!canPlace(b, piece, r, c)) continue;
+
+                const { next, fullRowMask, fullColMask, totalLines } = placeAndClear(b, piece, r, c);
+
+                // Symulacja mechaniki Combo z Block Blast
+                let nextCombo = state.combo;
+                let nextMwc = state.mwc;
+                let nextBroken = state.comboBroken;
+                let stepPoints = 0;
+                let nextClearSteps = state.clearSteps;
+                let nextAllClear = state.allClearCount;
+
+                if (totalLines > 0) {
+                  nextCombo += 1;
+                  nextMwc = 0;
+                  nextClearSteps += 1;
+
+                  // Punkty za zbicie: mocno premiujemy multi-clear (2, 3, 4+ linie naraz) i wzrost Combo
+                  const multiBonus = totalLines * totalLines * (mode === 'combo' ? 220 : 120);
+                  const comboBonus = mode === 'combo' ? (280 + nextCombo * 45) : (85 + nextCombo * 15);
+                  stepPoints += multiBonus + comboBonus;
+
+                  if (countOccupied(next) === 0) {
+                    nextAllClear += 1;
+                    stepPoints += 1200;
+                  }
+                } else {
+                  nextMwc += 1;
+                  // Jeśli minęły 3 ruchy bez zbicia linii i mieliśmy serię -> Combo się urywa
+                  if (nextMwc >= 3) {
+                    if (nextCombo > 0) {
+                      nextBroken = true;
+                      stepPoints -= (mode === 'combo' ? 950 : 120);
+                    } else if (mode === 'combo') {
+                      // Nawet od 0 warto odpalić serię Combo!
+                      stepPoints -= 260;
+                    }
+                    nextCombo = 0;
+                  }
+                }
+
+                const newActionScore = state.actionScore + stepPoints;
+                const bQual = evaluateBoardQuality(next, mode);
+
+                // Premia końcowa na ostatnim klocku za świeży licznik Combo (mwc === 0 daje 3 wolne ruchy w kolejnej turze!)
+                let endTimingBonus = 0;
+                if (depth === perm.length - 1 && mode === 'combo') {
+                  if (nextMwc === 0) endTimingBonus += 240;
+                  else if (nextMwc === 1) endTimingBonus += 60;
+                  else if (nextMwc === 2 && nextCombo > 0) endTimingBonus -= 160;
+                }
+
+                const totalRankScore = newActionScore + bQual + endTimingBonus;
+
+                const newState = {
+                  board: next,
+                  combo: nextCombo,
+                  mwc: nextMwc,
+                  comboBroken: nextBroken,
+                  actionScore: newActionScore,
+                  totalLines: state.totalLines + totalLines,
+                  clearSteps: nextClearSteps,
+                  allClearCount: nextAllClear,
+                  rankScore: totalRankScore,
+                  boardQuality: bQual,
+                  steps: state.steps.concat([{
+                    slotIdx,
+                    piece,
+                    r,
+                    c,
+                    beforeBoard: b,
+                    afterBoard: next,
+                    fullRowMask,
+                    fullColMask,
+                    linesCleared: totalLines,
+                    comboAfter: nextCombo,
+                    mwcAfter: nextMwc
+                  }])
+                };
+
+                // Śledź najlepszy ruch częściowy (na wypadek, gdyby pełna sekwencja była niemożliwa)
+                if (!bestPartial || newState.steps.length > bestPartial.steps.length ||
+                    (newState.steps.length === bestPartial.steps.length && newState.rankScore > bestPartial.rankScore)) {
+                  bestPartial = newState;
+                }
+
+                // Deduplikacja identycznych stanów planszy
+                const key = boardKey(next, nextMwc, nextCombo);
+                const existing = nextMap.get(key);
+                if (!existing || newState.rankScore > existing.rankScore) {
+                  nextMap.set(key, newState);
+                }
+              }
+            }
+          }
+
+          if (nextMap.size === 0) {
+            frontier = [];
+            break;
+          }
+
+          // Przycięcie wiązki (Beam Search) do najlepszych kandydatów
+          const sorted = Array.from(nextMap.values()).sort((a, b) => b.rankScore - a.rankScore);
+          if (depth === perm.length - 1) {
+            // Zachowaj kilka najlepszych końcowych rozwiązań z tej permutacji
+            for (let k = 0; k < Math.min(6, sorted.length); k++) {
+              finalCandidates.push(sorted[k]);
+            }
+          } else {
+            frontier = sorted.slice(0, BEAM_WIDTH);
+          }
+        }
+      }
+
+      // Jeśli nie udało się ułożyć wszystkich klocków, zwróć najlepszy ruch częściowy
+      if (finalCandidates.length === 0) {
+        if (bestPartial) {
+          bestPartial.isPartial = true;
+          return [bestPartial];
+        }
+        return [];
+      }
+
+      // Posortuj globalnie i wybierz top 3 różniące się od siebie opcje
+      finalCandidates.sort((a, b) => b.rankScore - a.rankScore);
+      const uniqueTop = [];
+      const seenFinalBoards = new Set();
+
+      for (const cand of finalCandidates) {
+        const sig = cand.steps.map(s => `${s.slotIdx}@${s.r},${s.c}`).join('>');
+        const finalBoardSig = boardKey(cand.board, cand.mwc, cand.combo);
+        if (!seenFinalBoards.has(finalBoardSig) && !seenFinalBoards.has(sig)) {
+          seenFinalBoards.add(finalBoardSig);
+          seenFinalBoards.add(sig);
+          uniqueTop.push(cand);
+          if (uniqueTop.length >= 3) break;
+        }
+      }
+
+      return uniqueTop;
+    }
+
+    // --- 5. RENDEROWANIE INTERFEJSU I OBSŁUGA DOTYKU ---
+
+    /** Buduje siatkę 8x8 i podpina malowanie palcem/myszką */
+    function initMainBoard() {
+      const container = document.getElementById('main-board');
+      container.innerHTML = '';
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const cell = document.createElement('div');
+          cell.id = `cell-${r}-${c}`;
+          cell.dataset.r = r;
+          cell.dataset.c = c;
+          cell.className = 'block-tile rounded-md sm:rounded-lg border border-slate-800/90 bg-[#172144] flex items-center justify-center text-[11px] font-black select-none cursor-pointer';
+          container.appendChild(cell);
+        }
+      }
+
+      // Obsługa przeciągania (Pointer Events działają płynnie na iPadzie i myszce!)
+      container.addEventListener('pointerdown', (e) => {
+        const target = e.target.closest('[data-r]');
+        if (!target) return;
+        e.preventDefault();
+
+        // Jeśli oglądamy podgląd rozwiązania, wyłącz go przy edycji planszy
+        if (solutionsList.length > 0) {
+          clearSolutionPreview();
+        }
+
+        const r = Number(target.dataset.r);
+        const c = Number(target.dataset.c);
+        const currentVal = (boardState[r] >> c) & 1;
+        paintBoardValue = currentVal ? 0 : 1;
+        isPaintingBoard = true;
+        saveUndoSnapshot();
+        setBoardCell(r, c, paintBoardValue);
+        renderMainBoard();
+      });
+
+      container.addEventListener('pointermove', (e) => {
+        if (!isPaintingBoard) return;
+        e.preventDefault();
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const target = el ? el.closest('#main-board [data-r]') : null;
+        if (!target) return;
+        const r = Number(target.dataset.r);
+        const c = Number(target.dataset.c);
+        if (((boardState[r] >> c) & 1) !== paintBoardValue) {
+          setBoardCell(r, c, paintBoardValue);
+          renderMainBoard();
+        }
+      });
+
+      window.addEventListener('pointerup', () => {
+        isPaintingBoard = false;
+        isPaintingCustom = false;
+      });
+    }
+
+    function setBoardCell(r, c, val) {
+      if (val) boardState[r] |= (1 << c);
+      else boardState[r] &= ~(1 << c);
+    }
+
+    /** Odświeża wygląd planszy 8x8 (tryb edycji lub podgląd kroku rozwiązania) */
+    function renderMainBoard() {
+      const hasSol = solutionsList.length > 0;
+      const activeSol = hasSol ? solutionsList[selectedSolutionIdx] : null;
+      const step = (activeSol && activeSol.steps[activeStepIdx]) ? activeSol.steps[activeStepIdx] : null;
+
+      // Wybierz bazową planszę: w podglądzie pokazujemy planszę tuż PRZED bieżącym krokiem
+      const baseBoard = step ? step.beforeBoard : boardState;
+
+      // Zbuduj zbiór pól zajmowanych przez podglądany klocek
+      const previewSet = new Set();
+      if (step) {
+        for (const [dr, dc] of step.piece.cells) {
+          previewSet.add(`${step.r + dr},${step.c + dc}`);
+        }
+      }
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const cell = document.getElementById(`cell-${r}-${c}`);
+          const isFilled = ((baseBoard[r] >> c) & 1) === 1;
+          const isPreview = previewSet.has(`${r},${c}`);
+          const isClearedLine = step && (
+            ((step.fullRowMask >> r) & 1) === 1 ||
+            ((step.fullColMask >> c) & 1) === 1
+          );
+
+          cell.className = 'block-tile rounded-md sm:rounded-lg border flex items-center justify-center text-[11px] font-black select-none cursor-pointer';
+          cell.textContent = '';
+
+          if (isPreview) {
+            cell.classList.add(`preview-step-${step.slotIdx}`, 'text-slate-950');
+            cell.textContent = `${activeStepIdx + 1}`;
+          } else if (isFilled) {
+            cell.classList.add('block-filled');
+          } else {
+            cell.classList.add('border-slate-800/90', 'bg-[#172144]');
+          }
+
+          if (isClearedLine) {
+            cell.classList.add('line-clear-highlight');
+          }
+        }
+      }
+
+      // Zaktualizuj licznik zajętych pól
+      document.getElementById('occupied-count').textContent = `${countOccupied(boardState)}/64`;
+      document.getElementById('undo-btn').disabled = undoStack.length === 0;
+    }
+
+    /** Renderuje mini podgląd klocka wewnątrz przycisku lub slotu */
+    function renderMiniPieceHTML(piece, colorClass = 'bg-sky-400', cellPx = 10) {
+      if (!piece) {
+        return `<span class="text-[11px] text-slate-600 font-medium">Pusty</span>`;
+      }
+      const gridStyle = `display:grid; grid-template-columns:repeat(${piece.w}, ${cellPx}px); grid-template-rows:repeat(${piece.h}, ${cellPx}px); gap:2px;`;
+      let cellsHtml = '';
+      const filledMap = new Set(piece.cells.map(([r, c]) => `${r},${c}`));
+      for (let r = 0; r < piece.h; r++) {
+        for (let c = 0; c < piece.w; c++) {
+          if (filledMap.has(`${r},${c}`)) {
+            cellsHtml += `<div class="${colorClass} rounded-[2px] shadow-sm"></div>`;
+          } else {
+            cellsHtml += `<div class="opacity-0"></div>`;
+          }
+        }
+      }
+      return `<div style="${gridStyle}">${cellsHtml}</div>`;
+    }
+
+    /** Odświeża 3 karty slotów */
+    function renderSlots() {
+      for (let i = 0; i < 3; i++) {
+        const card = document.getElementById(`slot-card-${i}`);
+        const prev = document.getElementById(`slot-preview-${i}`);
+        const col = SLOT_COLORS[i];
+
+        if (i === activeSlot) {
+          card.classList.remove('border-slate-800');
+          card.classList.add(col.border, 'bg-slate-900', 'shadow-md');
+        } else {
+          card.classList.remove('border-cyan-400', 'border-amber-400', 'border-pink-400', 'bg-slate-900', 'shadow-md');
+          card.classList.add('border-slate-800');
+        }
+
+        const piece = slots[i];
+        const sizePx = piece && (piece.w >= 4 || piece.h >= 4) ? 10 : 12;
+        prev.innerHTML = renderMiniPieceHTML(piece, col.bg, sizePx);
+      }
+
+      const pickerTitle = document.getElementById('picker-title');
+      pickerTitle.textContent = `Wybierz kształt dla: ${SLOT_COLORS[activeSlot].name}`;
+      pickerTitle.className = `text-xs font-bold ${SLOT_COLORS[activeSlot].text}`;
+    }
+
+    /** Renderuje paletę gotowych klocków */
+    function renderPresets() {
+      const grid = document.getElementById('presets-grid');
+      grid.innerHTML = '';
+
+      const filtered = PRESET_PIECES.filter(p => currentPresetCategory === 'all' || p.cat === currentPresetCategory);
+
+      for (const item of filtered) {
+        const norm = normalizePiece(item.cells, item.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'aspect-square rounded-xl bg-slate-950/90 hover:bg-slate-800 active:scale-95 border border-slate-800 hover:border-sky-500/60 flex items-center justify-center p-1.5 transition';
+        const px = (norm.w >= 4 || norm.h >= 4) ? 8 : 10;
+        btn.innerHTML = renderMiniPieceHTML(norm, 'bg-sky-400', px);
+        btn.onclick = () => assignPieceToActiveSlot(norm);
+        grid.appendChild(btn);
+      }
+    }
+
+    /** Przypisuje klocek do aktywnego slotu i automatycznie przechodzi do kolejnego pustego */
+    function assignPieceToActiveSlot(piece) {
+      slots[activeSlot] = piece;
+      clearSolutionPreview();
+
+      // Automatyczne przejście do następnego pustego slotu dla błyskawicznego wprowadzania
+      const nextEmpty = slots.findIndex((s, idx) => idx > activeSlot && s === null);
+      if (nextEmpty !== -1) {
+        activeSlot = nextEmpty;
+      } else {
+        const anyEmpty = slots.findIndex(s => s === null);
+        if (anyEmpty !== -1) activeSlot = anyEmpty;
+      }
+
+      renderSlots();
+    }
+
+    function selectSlot(idx) {
+      activeSlot = idx;
+      renderSlots();
+    }
+
+    function clearSlot(idx) {
+      slots[idx] = null;
+      activeSlot = idx;
+      clearSolutionPreview();
+      renderSlots();
+    }
+
+    function clearAllSlots() {
+      slots = [null, null, null];
+      activeSlot = 0;
+      clearSolutionPreview();
+      renderSlots();
+    }
+
+    /** Buduje siatkę 5x5 do rysowania niestandardowych klocków */
+    function initCustomGrid() {
+      const container = document.getElementById('custom-grid');
+      container.innerHTML = '';
+
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          const cell = document.createElement('div');
+          cell.id = `custom-${r}-${c}`;
+          cell.dataset.r = r;
+          cell.dataset.c = c;
+          cell.className = 'rounded-md border border-slate-800 bg-[#172144] cursor-pointer transition';
+          container.appendChild(cell);
+        }
+      }
+
+      container.addEventListener('pointerdown', (e) => {
+        const target = e.target.closest('[data-r]');
+        if (!target) return;
+        e.preventDefault();
+        const r = Number(target.dataset.r);
+        const c = Number(target.dataset.c);
+        paintCustomValue = customGridState[r][c] ? 0 : 1;
+        isPaintingCustom = true;
+        customGridState[r][c] = paintCustomValue;
+        renderCustomGrid();
+      });
+
+      container.addEventListener('pointermove', (e) => {
+        if (!isPaintingCustom) return;
+        e.preventDefault();
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const target = el ? el.closest('#custom-grid [data-r]') : null;
+        if (!target) return;
+        const r = Number(target.dataset.r);
+        const c = Number(target.dataset.c);
+        if (customGridState[r][c] !== paintCustomValue) {
+          customGridState[r][c] = paintCustomValue;
+          renderCustomGrid();
+        }
+      });
+    }
+
+    function renderCustomGrid() {
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          const cell = document.getElementById(`custom-${r}-${c}`);
+          if (customGridState[r][c]) {
+            cell.className = 'rounded-md border border-cyan-300 bg-cyan-400 shadow cursor-pointer transition';
+          } else {
+            cell.className = 'rounded-md border border-slate-800 bg-[#172144] cursor-pointer transition';
+          }
+        }
+      }
+    }
+
+    function clearCustomGrid() {
+      customGridState = Array.from({ length: 5 }, () => Array(5).fill(0));
+      renderCustomGrid();
+    }
+
+    function applyCustomPiece() {
+      const cells = [];
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          if (customGridState[r][c]) cells.push([r, c]);
+        }
+      }
+      if (cells.length === 0) {
+        showToast('Narysuj przynajmniej 1 kafelek na siatce 5×5.', 'warn');
+        return;
+      }
+      const piece = normalizePiece(cells, 'custom');
+      assignPieceToActiveSlot(piece);
+      clearCustomGrid();
+      showToast('Dodano własny klocek!', 'success');
+    }
+
+    // --- 6. URUCHAMIANIE SOLVERA I PREZENTACJA ROZWIĄZANIA ---
+
+    function runSolver() {
+      try {
+        const activePieces = [];
+        for (let i = 0; i < 3; i++) {
+          if (slots[i]) activePieces.push({ slotIdx: i, piece: slots[i] });
+        }
+
+        if (activePieces.length === 0) {
+          showToast('Wybierz przynajmniej 1 klocek (najlepiej wszystkie 3).', 'warn');
+          return;
+        }
+
+        const t0 = performance.now();
+        const results = solveBestSequences(boardState, activePieces, strategyMode, currentCombo, movesWithoutClear);
+        const dt = Math.round(performance.now() - t0);
+
+        if (results.length === 0) {
+          clearSolutionPreview();
+          showToast('Brak możliwych ruchów dla wybranych klocków (Game Over).', 'error');
+          return;
+        }
+
+        solutionsList = results;
+        selectedSolutionIdx = 0;
+        activeStepIdx = 0;
+        stopAnimation();
+
+        renderSolutionPanel();
+        renderMainBoard();
+
+        const best = results[0];
+        if (best.isPartial) {
+          showToast(`Uwaga: da się ułożyć tylko ${best.steps.length} z ${activePieces.length} klocków.`, 'warn');
+        } else {
+          const lineTxt = best.totalLines > 0 ? `Zbije ${best.totalLines} ${polishLines(best.totalLines)}!` : 'Najbezpieczniejsze ustawienie.';
+          showToast(`Gotowe w ${dt} ms — ${lineTxt}`, 'success');
+        }
+      } catch (err) {
+        console.error('Błąd solvera:', err);
+        showToast('Wystąpił nieoczekiwany błąd obliczeń.', 'error');
+      }
+    }
+
+    function polishLines(n) {
+      if (n === 1) return 'linię';
+      if (n >= 2 && n <= 4) return 'linie';
+      return 'linii';
+    }
+
+    function renderSolutionPanel() {
+      const panel = document.getElementById('solution-panel');
+      if (solutionsList.length === 0) {
+        panel.classList.add('hidden');
+        panel.classList.remove('flex');
+        return;
+      }
+
+      panel.classList.remove('hidden');
+      panel.classList.add('flex');
+
+      const sol = solutionsList[selectedSolutionIdx];
+
+      // Podsumowanie rozwiązania
+      const summaryEl = document.getElementById('solution-summary');
+      let badges = [];
+      if (sol.allClearCount > 0) badges.push('✨ ALL CLEAR!');
+      if (sol.totalLines > 0) badges.push(`💥 ${sol.totalLines} ${polishLines(sol.totalLines)}`);
+      if (sol.combo > currentCombo) badges.push(`🔥 Combo x${sol.combo}`);
+      else if (sol.comboBroken) badges.push('⚠️ Combo przerwane');
+      else badges.push(`🛡️ Czysty układ`);
+
+      summaryEl.innerHTML = badges.join(' &nbsp;•&nbsp; ');
+
+      // Alternatywne opcje (Opcja 1 / 2 / 3)
+      const altBar = document.getElementById('alt-solutions-bar');
+      altBar.innerHTML = '';
+      if (solutionsList.length > 1) {
+        solutionsList.forEach((_, idx) => {
+          const b = document.createElement('button');
+          b.textContent = `#${idx + 1}`;
+          b.className = idx === selectedSolutionIdx
+            ? 'px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-cyan-500 text-slate-950'
+            : 'px-2 py-0.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-400 hover:text-white';
+          b.onclick = () => {
+            selectedSolutionIdx = idx;
+            activeStepIdx = 0;
+            stopAnimation();
+            renderSolutionPanel();
+            renderMainBoard();
+          };
+          altBar.appendChild(b);
+        });
+      }
+
+      // Przyciski Krok 1, 2, 3
+      for (let i = 0; i < 3; i++) {
+        const btn = document.getElementById(`step-btn-${i}`);
+        const step = sol.steps[i];
+        if (!step) {
+          btn.disabled = true;
+          btn.textContent = `${i + 1}. —`;
+          btn.className = 'py-2 rounded-xl text-xs font-bold border border-slate-800 bg-slate-900/40 text-slate-600 cursor-not-allowed';
+          continue;
+        }
+        btn.disabled = false;
+        const slotNum = step.slotIdx + 1;
+        const clearIcon = step.linesCleared > 0 ? ' 🔥' : '';
+        btn.textContent = `${i + 1}. Kl.${slotNum}${clearIcon}`;
+
+        const activeColors = [
+          'bg-cyan-500/25 border-cyan-400 text-cyan-200',
+          'bg-amber-500/25 border-amber-400 text-amber-200',
+          'bg-pink-500/25 border-pink-400 text-pink-200'
+        ];
+
+        if (i === activeStepIdx) {
+          btn.className = `py-2 rounded-xl text-xs font-extrabold border-2 shadow transition ${activeColors[step.slotIdx]}`;
+        } else {
+          btn.className = 'py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 transition';
+        }
+      }
+
+      // Szczegółowy opis aktywnego kroku
+      const curStep = sol.steps[activeStepIdx];
+      const detailEl = document.getElementById('step-detail-text');
+      if (curStep) {
+        const colName = SLOT_COLORS[curStep.slotIdx].name;
+        const clearInfo = curStep.linesCleared > 0
+          ? `<span class="text-amber-300 font-bold">Zbija ${curStep.linesCleared} ${polishLines(curStep.linesCleared)} (Combo x${curStep.comboAfter})!</span>`
+          : `<span class="text-slate-400">Ruch przygotowawczy (bez zbicia).</span>`;
+        detailEl.innerHTML = `<b>Krok ${activeStepIdx + 1}:</b> Połóż <span class="${SLOT_COLORS[curStep.slotIdx].text} font-bold">${colName}</span> w wierszu <b>${curStep.r + 1}</b>, kolumnie <b>${curStep.c + 1}</b>. ${clearInfo}`;
+      }
+    }
+
+    function selectSolutionStep(idx) {
+      const sol = solutionsList[selectedSolutionIdx];
+      if (!sol || !sol.steps[idx]) return;
+      stopAnimation();
+      activeStepIdx = idx;
+      renderSolutionPanel();
+      renderMainBoard();
+    }
+
+    function toggleAnimation() {
+      if (animTimer) {
+        stopAnimation();
+        return;
+      }
+      const sol = solutionsList[selectedSolutionIdx];
+      if (!sol || sol.steps.length <= 1) return;
+
+      document.getElementById('anim-btn').textContent = '⏸️ Pauza';
+      animTimer = setInterval(() => {
+        activeStepIdx = (activeStepIdx + 1) % sol.steps.length;
+        renderSolutionPanel();
+        renderMainBoard();
+      }, 1250);
+    }
+
+    function stopAnimation() {
+      if (animTimer) {
+        clearInterval(animTimer);
+        animTimer = null;
+      }
+      const btn = document.getElementById('anim-btn');
+      if (btn) btn.textContent = '▶️ Pokaz';
+    }
+
+    function clearSolutionPreview() {
+      stopAnimation();
+      solutionsList = [];
+      selectedSolutionIdx = 0;
+      activeStepIdx = 0;
+      renderSolutionPanel();
+      renderMainBoard();
+    }
+
+    /** Aplikuje obliczoną sekwencję do planszy głównej i szykuje apkę pod następną turę */
+    function applySolutionToBoard() {
+      const sol = solutionsList[selectedSolutionIdx];
+      if (!sol) return;
+
+      saveUndoSnapshot();
+      boardState = new Uint8Array(sol.board);
+      currentCombo = sol.combo;
+      movesWithoutClear = sol.mwc >= 3 ? 0 : sol.mwc;
+
+      // Wyczyść zużyte klocki i przejdź do slotu 1
+      slots = [null, null, null];
+      activeSlot = 0;
+
+      clearSolutionPreview();
+      renderComboBar();
+      renderSlots();
+      renderMainBoard();
+      showToast('Plansza zaktualizowana! Wpisz 3 nowe klocki z gry.', 'success');
+    }
+
+    // --- 7. HISTORIA, COMBO, DEMO I USTAWIENIA ---
+
+    function saveUndoSnapshot() {
+      undoStack.push({
+        board: new Uint8Array(boardState),
+        combo: currentCombo,
+        mwc: movesWithoutClear,
+        slots: slots.slice()
+      });
+      if (undoStack.length > 25) undoStack.shift();
+    }
+
+    function undoBoard() {
+      if (undoStack.length === 0) return;
+      const snap = undoStack.pop();
+      boardState = snap.board;
+      currentCombo = snap.combo;
+      movesWithoutClear = snap.mwc;
+      slots = snap.slots;
+      clearSolutionPreview();
+      renderComboBar();
+      renderSlots();
+      renderMainBoard();
+      showToast('Cofnięto ostatnią zmianę.', 'info');
+    }
+
+    function clearBoard() {
+      saveUndoSnapshot();
+      boardState = new Uint8Array(8);
+      currentCombo = 0;
+      movesWithoutClear = 0;
+      clearSolutionPreview();
+      renderComboBar();
+      renderMainBoard();
+      showToast('Wyczyszczono planszę.', 'info');
+    }
+
+    function setStrategy(mode) {
+      strategyMode = mode;
+      const cBtn = document.getElementById('mode-combo-btn');
+      const sBtn = document.getElementById('mode-safe-btn');
+
+      if (mode === 'combo') {
+        cBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition-all bg-gradient-to-r from-orange-500 to-pink-500 text-white shadow';
+        sBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition-all text-slate-400 hover:text-white';
+      } else {
+        sBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition-all bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow';
+        cBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition-all text-slate-400 hover:text-white';
+      }
+
+      if (solutionsList.length > 0) runSolver();
+    }
+
+    function adjustCombo(delta) {
+      currentCombo = Math.max(0, currentCombo + delta);
+      renderComboBar();
+    }
+
+    function cycleMovesWithoutClear() {
+      movesWithoutClear = (movesWithoutClear + 1) % 3;
+      renderComboBar();
+    }
+
+    function renderComboBar() {
+      document.getElementById('combo-count-display').textContent = `x${currentCombo}`;
+      document.getElementById('mwc-text').textContent = `${movesWithoutClear}/3`;
+      for (let i = 0; i < 3; i++) {
+        const dot = document.getElementById(`mwc-dot-${i}`);
+        if (i < movesWithoutClear) {
+          dot.className = movesWithoutClear === 2
+            ? 'w-2.5 h-2.5 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]'
+            : 'w-2.5 h-2.5 rounded-full bg-amber-400';
+        } else {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-700';
+        }
+      }
+    }
+
+    function setPickerTab(tab) {
+      const pView = document.getElementById('picker-presets-view');
+      const cView = document.getElementById('picker-custom-view');
+      const pBtn = document.getElementById('tab-presets');
+      const cBtn = document.getElementById('tab-custom');
+
+      if (tab === 'presets') {
+        pView.classList.remove('hidden'); pView.classList.add('flex');
+        cView.classList.add('hidden'); cView.classList.remove('flex');
+        pBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-700 text-white transition';
+        cBtn.className = 'px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition';
+      } else {
+        cView.classList.remove('hidden'); cView.classList.add('flex');
+        pView.classList.add('hidden'); pView.classList.remove('flex');
+        cBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-700 text-white transition';
+        pBtn.className = 'px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition';
+      }
+    }
+
+    function setPresetCategory(cat) {
+      currentPresetCategory = cat;
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        if (btn.dataset.cat === cat) {
+          btn.className = 'cat-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-600 text-white';
+        } else {
+          btn.className = 'cat-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700';
+        }
+      });
+      renderPresets();
+    }
+
+    /** Ładuje realistyczny scenariusz testowy, aby od razu wypróbować Combo AI */
+    function loadDemoScenario() {
+      saveUndoSnapshot();
+      // Przykładowa plansza z potencjałem na podwójne zbicie pod Combo
+      const demoRows = [
+        0b00001110,
+        0b00111100,
+        0b11100111,
+        0b11100111,
+        0b01111110,
+        0b00111000,
+        0b11000111,
+        0b11110111
+      ];
+      boardState = new Uint8Array(demoRows);
+      currentCombo = 4;
+      movesWithoutClear = 1;
+
+      slots = [
+        normalizePiece([[0,0],[0,1],[1,0],[1,1]], '2x2'),
+        normalizePiece([[0,0],[0,1],[0,2]], '1x3'),
+        normalizePiece([[0,0],[1,0],[1,1]], 'c2_bl')
+      ];
+      activeSlot = 0;
+
+      renderComboBar();
+      renderSlots();
+      renderMainBoard();
+      runSolver();
+    }
+
+    // --- 8. SKANER ZRZUTU EKRANU (HTML5 CANVAS + ZAPIS KALIBRACJI) ---
+
+    function openScannerModal() {
+      const modal = document.getElementById('scanner-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      // Wczytaj zapisaną kalibrację dla iPada użytkownika
+      try {
+        const saved = JSON.parse(localStorage.getItem('bb_ipad_scan_cal') || 'null');
+        if (saved) {
+          document.getElementById('scan-x').value = saved.x;
+          document.getElementById('scan-y').value = saved.y;
+          document.getElementById('scan-size').value = saved.size;
+          document.getElementById('scan-thresh').value = saved.thresh;
+        }
+      } catch (_) {}
+    }
+
+    function closeScannerModal() {
+      const modal = document.getElementById('scanner-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleScreenshotUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          scannerImg = img;
+          document.getElementById('scanner-workspace').classList.remove('hidden');
+          document.getElementById('scanner-workspace').classList.add('flex');
+          updateScannerPreview();
+        };
+        img.onerror = () => showToast('Nie udało się odczytać pliku obrazu.', 'error');
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    /** Analizuje piksele w siatce 8x8 i rysuje podgląd wykrytych klocków */
+    function updateScannerPreview() {
+      if (!scannerImg) return;
+
+      const cxPct = parseFloat(document.getElementById('scan-x').value);
+      const cyPct = parseFloat(document.getElementById('scan-y').value);
+      const sizePct = parseFloat(document.getElementById('scan-size').value);
+      const thresh = parseFloat(document.getElementById('scan-thresh').value);
+
+      document.getElementById('val-x').textContent = `${cxPct}%`;
+      document.getElementById('val-y').textContent = `${cyPct}%`;
+      document.getElementById('val-size').textContent = `${sizePct}%`;
+      document.getElementById('val-thresh').textContent = `${thresh}`;
+
+      try {
+        localStorage.setItem('bb_ipad_scan_cal', JSON.stringify({ x: cxPct, y: cyPct, size: sizePct, thresh }));
+      } catch (_) {}
+
+      const canvas = document.getElementById('scanner-canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+      // Skaluj do rozsądnej rozdzielczości roboczej dla szybkości
+      const maxDim = 640;
+      const scale = Math.min(1, maxDim / Math.max(scannerImg.width, scannerImg.height));
+      canvas.width = Math.round(scannerImg.width * scale);
+      canvas.height = Math.round(scannerImg.height * scale);
+
+      ctx.drawImage(scannerImg, 0, 0, canvas.width, canvas.height);
+
+      // Oblicz kwadrat siatki 8x8
+      const baseSide = Math.min(canvas.width, canvas.height);
+      const boxSize = baseSide * (sizePct / 100);
+      const x0 = (canvas.width * (cxPct / 100)) - (boxSize / 2);
+      const y0 = (canvas.height * (cyPct / 100)) - (boxSize / 2);
+      const cellSize = boxSize / 8;
+
+      // Próbkowanie średniego koloru (R, G, B) w środku każdego z 64 pól
+      const samples = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const px = Math.max(0, Math.min(canvas.width - 1, Math.round(x0 + (c + 0.5) * cellSize)));
+          const py = Math.max(0, Math.min(canvas.height - 1, Math.round(y0 + (r + 0.5) * cellSize)));
+          const half = Math.max(1, Math.floor(cellSize * 0.18));
+          const sx = Math.max(0, px - half);
+          const sy = Math.max(0, py - half);
+          const sw = Math.min(canvas.width - sx, half * 2 + 1);
+          const sh = Math.min(canvas.height - sy, half * 2 + 1);
+
+          const data = ctx.getImageData(sx, sy, sw, sh).data;
+          let rSum = 0, gSum = 0, bSum = 0, count = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            rSum += data[i];
+            gSum += data[i + 1];
+            bSum += data[i + 2];
+            count++;
+          }
+          const avgR = rSum / count;
+          const avgG = gSum / count;
+          const avgB = bSum / count;
+          const lum = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+          samples.push({ r, c, avgR, avgG, avgB, lum, px, py });
+        }
+      }
+
+      // Wyznacz kolor tła pustych kafelków jako medianę 25% najciemniejszych pól
+      const byLum = samples.slice().sort((a, b) => a.lum - b.lum);
+      const bgRef = byLum[Math.min(byLum.length - 1, Math.floor(byLum.length * 0.2))];
+
+      // Detekcja zajętych pól: wyraźna różnica koloru lub jasności od tła pustego pola
+      detectedScanBoard = new Uint8Array(8);
+      for (const s of samples) {
+        const dist = Math.sqrt(
+          (s.avgR - bgRef.avgR) ** 2 +
+          (s.avgG - bgRef.avgG) ** 2 +
+          (s.avgB - bgRef.avgB) ** 2
+        );
+        const isFilled = dist > thresh * 1.65 && (s.lum > bgRef.lum + thresh * 0.35 || dist > thresh * 2.2);
+        if (isFilled) {
+          detectedScanBoard[s.r] |= (1 << s.c);
+        }
+      }
+
+      // Rysuj zieloną siatkę kalibracyjną oraz kropki wykrytych klocków
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x0, y0, boxSize, boxSize);
+
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.4)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(x0 + i * cellSize, y0);
+        ctx.lineTo(x0 + i * cellSize, y0 + boxSize);
+        ctx.moveTo(x0, y0 + i * cellSize);
+        ctx.lineTo(x0 + boxSize, y0 + i * cellSize);
+        ctx.stroke();
+      }
+
+      for (const s of samples) {
+        if (((detectedScanBoard[s.r] >> s.c) & 1) === 1) {
+          ctx.beginPath();
+          ctx.arc(s.px, s.py, Math.max(4, cellSize * 0.22), 0, Math.PI * 2);
+          ctx.fillStyle = '#4ade80';
+          ctx.fill();
+          ctx.strokeStyle = '#052e16';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+    }
+
+    function applyScannedBoard() {
+      saveUndoSnapshot();
+      boardState = new Uint8Array(detectedScanBoard);
+      clearSolutionPreview();
+      renderMainBoard();
+      closeScannerModal();
+      showToast('Wczytano planszę ze zrzutu! Możesz ją lekko poprawić palcem.', 'success');
+    }
+
+    // --- 9. POMOC I POWIADOMIENIA TOAST ---
+
+    function toggleHelpModal(show) {
+      const modal = document.getElementById('help-modal');
+      if (show) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      } else {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+        warn: 'bg-amber-950/95 border-amber-500/60 text-amber-200',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-200',
+        info: 'bg-slate-900/95 border-sky-500/50 text-sky-200'
+      };
+      el.className = `px-3.5 py-2.5 rounded-2xl border text-xs font-bold shadow-2xl backdrop-blur-md text-center transition-all duration-300 ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    // --- 10. INICJALIZACJA APLIKACJI ---
+    window.addEventListener('DOMContentLoaded', () => {
+      initMainBoard();
+      initCustomGrid();
+      renderPresets();
+      renderSlots();
+      renderComboBar();
+      renderMainBoard();
+    });
+  </script>
+</body>
+</html>
